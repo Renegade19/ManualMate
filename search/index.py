@@ -9,14 +9,14 @@ from search.preprocess import VERSION, preprocess
 
 
 class Index:
-    def __init__(self, documents):
+    def __init__(self, documents, tokenizer=preprocess):
         self.documents = {d["doc_id"]: d for d in documents}
         if len(self.documents) != len(documents):
             raise ValueError("Повторяющийся doc_id")
         self.postings = defaultdict(dict)
         self.lengths = {}
         for doc_id, doc in self.documents.items():
-            tokens = preprocess(doc["text"])
+            tokens = tokenizer(doc["text"])
             self.lengths[doc_id] = len(tokens)
             for term, count in Counter(tokens).items():
                 self.postings[term][doc_id] = count

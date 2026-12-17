@@ -17,20 +17,22 @@ def morphology():
 
 
 @lru_cache(maxsize=16384)
-def normalize(word):
+def normalize(word, lemmatize=True):
     word = re.sub(r"\s+", "", word.lower().replace("ё", "е")).replace(",", ".")
-    if re.fullmatch(r"[а-я]+", word):
+    if lemmatize and re.fullmatch(r"[а-я]+", word):
         return morphology().parse(word)[0].normal_form
     return word
 
 
-def preprocess(text):
-    return [term for m in TOKEN.finditer(text) if (term := normalize(m.group())) not in STOP]
+def preprocess(text, *, lemmatize=True, stop_words=True):
+    return [term for m in TOKEN.finditer(text)
+            if (term := normalize(m.group(), lemmatize)) not in (STOP if stop_words else set())]
 
 
-def query_terms(text):
-    terms = preprocess(text)
-    return list(dict.fromkeys(terms + [normalize(s) for t in terms for s in SYNONYMS.get(t, [])]))
+def query_terms(text, *, lemmatize=True, stop_words=True, synonyms=True):
+    terms = preprocess(text, lemmatize=lemmatize, stop_words=stop_words)
+    extra = [normalize(s, lemmatize) for t in terms for s in SYNONYMS.get(t, [])] if synonyms else []
+    return list(dict.fromkeys(terms + extra))
 
 
 def matched_terms(text, terms):
