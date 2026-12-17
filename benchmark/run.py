@@ -26,16 +26,21 @@ def code_hash():
     return digest.hexdigest()
 
 
-def run(output, retrieval_only=False):
+def run(output, retrieval_only=False, questions=None):
     settings = Settings()
     service = RAGService(settings)
-    raw = (ROOT / "benchmark/questions.jsonl").read_bytes()
+    questions = Path(questions or ROOT / "benchmark/questions.jsonl")
+    raw = questions.read_bytes()
     queries = [json.loads(line) for line in raw.decode().splitlines() if line.strip()]
-    assert len(queries) == 15 and sum(q["expected"] == "answer" for q in queries) == 10
-    assert len({q["id"] for q in queries}) == 15 and service.index.n == 30
+    if len({q["id"] for q in queries}) != len(queries) or not queries:
+        raise ValueError("Пустой набор или повторяющиеся ID")
+    assert service.index.n == 30
+    assert all(q["expected"] in {"answer", "no_context"} for q in queries)
+    assert any(q["expected"] == "answer" for q in queries) and any(q["expected"] == "no_context" for q in queries)
     for q in queries:
         assert q["expected"] != "answer" or len(set(q["relevant"])) >= 3
         assert set(q["relevant"]) <= service.index.documents.keys()
+        assert all(q["model_code"] in service.index.documents[d]["models"] for d in q["relevant"])
     model_digest = None
     if not retrieval_only:
         response = httpx.get(settings.ollama_url + "/api/tags", timeout=5, trust_env=False)
@@ -43,9 +48,11 @@ def run(output, retrieval_only=False):
         model_digest = next(m["digest"] for m in response.json()["models"] if m["name"] == settings.model)
     report = {"created_at": datetime.now(timezone.utc).isoformat(), "base_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
               "code_sha256": code_hash(), "corpus_sha256": hashlib.sha256(read_corpus(settings.corpus)).hexdigest(),
+              "questions_file": str(questions.relative_to(ROOT) if questions.is_relative_to(ROOT) else questions),
+              "counts": {"normal": sum(q["expected"] == "answer" for q in queries), "traps": sum(q["expected"] == "no_context" for q in queries)},
               "queries_sha256": hashlib.sha256(raw).hexdigest(), "mode": "retrieval_only" if retrieval_only else "ollama",
               "parameters": {"k": settings.top_k, "mrr_depth": settings.top_k, "k1": settings.k1, "b": settings.b, "min_score": settings.min_score,
-                             "model": settings.model, "model_digest": model_digest, "temperature": 0, "seed": 42}, "results": []}
+                             "model": settings.model, "model_digest": model_digest, "temperature": 0, "seed": 42, "num_ctx": 4096, "num_predict": 700, "timeout_seconds": settings.timeout}, "results": []}
     for q in queries:
         started = time.perf_counter()
         vehicle = {"model_code": q["model_code"]}
@@ -70,7 +77,8 @@ def run(output, retrieval_only=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / "benchmark/results/kt2.json")
+    parser.add_argument("--output", type=Path, default=ROOT / "benchmark/results/kt3-main.json")
     parser.add_argument("--retrieval-only", action="store_true")
+    parser.add_argument("--questions", type=Path, default=ROOT / "benchmark/questions.jsonl", help="JSONL основного или контрольного набора")
     args = parser.parse_args()
-    run(args.output, args.retrieval_only)
+    run(args.output, args.retrieval_only, args.questions)

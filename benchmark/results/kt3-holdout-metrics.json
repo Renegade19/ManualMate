@@ -1,0 +1,6 @@
+{
+  "Recall@5": 0.8333333333333334,
+  "MRR@5": 1.0,
+  "Accuracy": 0.5,
+  "Correct Rejection Rate": 1.0
+}

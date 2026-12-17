@@ -35,7 +35,6 @@ REQUIRED = [
     "docs/verification.md",
     "corpus/README.md",
     "benchmark/README.md",
-    "benchmark/questions.example.jsonl",
     "benchmark/questions.jsonl",
     "corpus/manifest.json",
     "corpus/selection.json",
@@ -46,6 +45,13 @@ REQUIRED = [
     "backend/app.py",
     "search/bm25.py",
     "docs/checkpoint-2.md",
+    "docs/checkpoint-3.md",
+    "docs/research-report.md",
+    "docs/corpus-audit.md",
+    "benchmark/questions_holdout.jsonl",
+    "benchmark/final-config.json",
+    "docs/presentation/ManualMate-KT3.pdf",
+    "docs/presentation/ManualMate-KT3.pptx",
 ]
 
 BENCHMARK_FIELDS = {"id", "split", "model_code", "query", "expected", "relevant"}
@@ -78,28 +84,24 @@ def check_links(errors):
 
 
 def check_benchmark(errors):
-    path = ROOT / "benchmark/questions.example.jsonl"
-    if not path.is_file():
-        return 0
-    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    for number, line in enumerate(lines, 1):
-        where = f"benchmark пример, строка {number}"
-        try:
-            item = json.loads(line)
-        except json.JSONDecodeError as error:
-            errors.append(f"{where}: {error}")
+    count = 0
+    for name in ["questions.jsonl", "questions_holdout.jsonl"]:
+        path = ROOT / "benchmark" / name
+        if not path.is_file():
             continue
-        missing = BENCHMARK_FIELDS - item.keys()
-        if missing:
-            errors.append(f"{where}: нет полей {', '.join(sorted(missing))}")
-            continue
-        if item["model_code"] not in MODELS:
-            errors.append(f"{where}: неизвестная модель {item['model_code']}")
-        if item["expected"] not in EXPECTED:
-            errors.append(f"{where}: неизвестное expected {item['expected']}")
-        if item["expected"] == "answer" and len(item["relevant"]) < 3:
-            errors.append(f"{where}: для answer нужно не менее трёх релевантных фрагментов")
-    return len(lines)
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            if not line.strip():
+                continue
+            count += 1
+            try:
+                item = json.loads(line)
+                assert BENCHMARK_FIELDS <= item.keys()
+                assert item["model_code"] in MODELS and item["expected"] in EXPECTED
+                assert item["reference_answer"].strip()
+                assert item["expected"] != "answer" or len(set(item["relevant"])) >= 3
+            except (ValueError, KeyError, TypeError, AssertionError) as exc:
+                errors.append(f"{name}, строка {number}: неверный вопрос ({exc})")
+    return count
 
 
 def check_checkpoint_data(errors):
@@ -127,6 +129,17 @@ def check_checkpoint_data(errors):
                 errors.append(f"КТ2: нужны ≥3 существующих релевантных ID у {q['id']}")
             if q["expected"] == "no_context" and q["relevant"]:
                 errors.append(f"КТ2: ловушка {q['id']} содержит релевантные ID")
+        if {d for q in questions for d in q["relevant"]} != ids:
+            errors.append("КТ3: основной набор не покрывает все документы")
+        models = {d["doc_id"]: d["models"] for d in documents}
+        holdout = [json.loads(l) for l in (ROOT / "benchmark/questions_holdout.jsonl").read_text().splitlines() if l.strip()]
+        if sum(q["expected"] == "answer" for q in holdout) != 6 or sum(q["expected"] == "no_context" for q in holdout) != 3:
+            errors.append("КТ3: контрольный набор должен содержать 6 + 3")
+        if {q["id"] for q in holdout} & {q["id"] for q in questions} or len({q["id"] for q in holdout}) != len(holdout):
+            errors.append("КТ3: пересекающиеся или повторяющиеся ID контрольного набора")
+        for q in questions + holdout:
+            if any(d not in models or q["model_code"] not in models[d] for d in q["relevant"]):
+                errors.append(f"КТ3: неверная релевантность модели у {q['id']}")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         errors.append(f"КТ2: не удалось проверить данные: {exc}")
 
@@ -141,7 +154,7 @@ def main():
         print(f"FAIL {error}")
     if errors:
         return 1
-    print(f"PASS: {files} обязательных файлов, {links} локальных ссылок, {questions} примеров benchmark")
+    print(f"PASS: {files} обязательных файлов, {links} локальных ссылок, {questions} вопросов benchmark")
     return 0
 
 

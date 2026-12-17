@@ -18,11 +18,13 @@ def score(report_path, reviews_path):
         raise ValueError("Оценки относятся к другому прогону")
     normal = [r for r in report["results"] if r["expected"] == "answer"]
     traps = [r for r in report["results"] if r["expected"] == "no_context"]
-    if len(normal) != 10 or len(traps) != 5:
-        raise ValueError("Набор должен содержать 10 обычных вопросов и 5 ловушек")
+    if not normal or not traps or len(normal) + len(traps) != len(report["results"]):
+        raise ValueError("Нужны обычные вопросы и ловушки с известными expected")
+    if len({r["id"] for r in report["results"]}) != len(report["results"]):
+        raise ValueError("Повторяющиеся ID в прогоне")
     grades = {r["id"]: r for r in reviews["answers"]}
-    if len(grades) != 10 or set(grades) != {r["id"] for r in normal}:
-        raise ValueError("Нужны оценки всех 10 ответов без повторов")
+    if len(grades) != len(reviews["answers"]) or set(grades) != {r["id"] for r in normal}:
+        raise ValueError("Нужны оценки всех обычных ответов без повторов")
     for r in normal:
         grade = grades[r["id"]]
         if type(grade["correct"]) is not bool or not grade["reason"].strip():

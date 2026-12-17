@@ -2,7 +2,7 @@
 
 Помощник по техническому обслуживанию Mercedes-Benz C-класса W205, E-класса W213 и GLC X253. Находит документы собственным поиском BM25, формирует ответ локальной LLM и показывает источники с номерами страниц.
 
-![Ответ с источниками](docs/images/kt2-live-desktop.png)
+![Ответ с источниками](docs/images/kt3-live-desktop.png)
 
 ## Тема и пользователь
 
@@ -17,7 +17,7 @@
 | Поиск | Собственные инвертированный индекс и BM25, лемматизация pymorphy3, фильтр по модели |
 | LLM | Ollama, `qwen2.5:7b`, ответ по найденному контексту |
 | Корпус | 30 документов D01–D30: адаптированные разделы трёх руководств с привязкой к страницам |
-| Benchmark | 10 обычных вопросов с эталонами и ≥3 релевантными документами, 5 ловушек, четыре метрики |
+| Benchmark | Основной 10 + 5, контрольный 6 + 3; эталоны, ≥3 релевантных документа, четыре метрики |
 
 ## Запуск системы
 
@@ -46,11 +46,27 @@ python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
 python3 scripts/check_docs.py
 python -m pytest -q
 python -m benchmark.run --retrieval-only --output tmp/retrieval.json
-python -m benchmark.run --output benchmark/results/repeat.json
-python -m benchmark.score benchmark/results/kt2.json benchmark/results/kt2-reviews.json
+python -m benchmark.experiments --output tmp/experiments-repeat.json
+python -m benchmark.run --output tmp/main-repeat.json
+python -m benchmark.run --questions benchmark/questions_holdout.jsonl --output tmp/holdout-repeat.json
+python -m benchmark.score benchmark/results/kt3-main.json benchmark/results/kt3-main-reviews.json
+python -m benchmark.score benchmark/results/kt3-holdout.json benchmark/results/kt3-holdout-reviews.json
 ```
 
-Полный прогон заново вызывает LLM на всех 15 вопросах и сохраняет выдачу и ответы. Accuracy оценивается по полноте эталона и сохранению условий; оценки относятся к конкретному прогону. Последняя команда пересчитывает четыре метрики сохранённого результата. Методика и разбор ошибок — [benchmark/README.md](benchmark/README.md).
+Полный прогон вызывает LLM для выбранного набора (15 или 9 вопросов) и сохраняет выдачу и ответы; вопросы без контекста могут быть отклонены до LLM. Accuracy оценивается по полноте эталона и сохранению условий; оценки относятся к конкретному прогону. Две последние команды пересчитывают четыре метрики сохранённых результатов. Методика и разбор ошибок — [benchmark/README.md](benchmark/README.md).
+
+## Итоги КТ3
+
+| Метрика | Основной (10 + 5) | Контрольный (6 + 3) |
+| --- | --- | --- |
+| Recall@5 | 1.000 | 0.833 |
+| MRR@5 | 1.000 | 1.000 |
+| Accuracy | 0.900 | 0.500 |
+| Correct Rejection Rate | 1.000 | 1.000 |
+
+Результаты получены с настоящей Ollama; полнота оценена по эталонам и источникам агентом, без независимого review команды. Неполные ответы и ошибки не скрыты. Контроль зафиксирован до прогона, настройки по нему не менялись.
+
+[Исследовательский отчёт](docs/research-report.md) · [Презентация PDF](docs/presentation/ManualMate-KT3.pdf) · [Редактируемая PPTX](docs/presentation/ManualMate-KT3.pptx) · [Проверки](docs/verification.md) · [Живой показ](docs/demo-script.md)
 
 ## Запуск прототипа
 
@@ -90,7 +106,7 @@ flowchart LR
 
 ## Документация
 
-[КТ1](docs/checkpoint-1.md) · [КТ2](docs/checkpoint-2.md) · [Архитектура](spec/tech/architecture.md) · [API](spec/tech/api.md) · [Поиск](spec/tech/rag.md) · [Проверки](spec/tech/testing.md) · [Команда](spec/team.md) · [Правила работы](CONTRIBUTING.md)
+[КТ1](docs/checkpoint-1.md) · [КТ2](docs/checkpoint-2.md) · [КТ3](docs/checkpoint-3.md) · [Архитектура](spec/tech/architecture.md) · [API](spec/tech/api.md) · [Поиск](spec/tech/rag.md) · [Проверки](spec/tech/testing.md) · [Команда](spec/team.md) · [Правила работы](CONTRIBUTING.md)
 
 ## Команда
 
