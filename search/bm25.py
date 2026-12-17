@@ -9,14 +9,23 @@ def search(index, terms, model_code, top_k=5, k1=1.2, b=0.75, engine=None):
         raise ValueError("Неверные параметры BM25")
     if not index.n or not index.avgdl:
         return []
+    terms = tuple(dict.fromkeys(terms))
     scores = defaultdict(float)
-    for term in dict.fromkeys(terms):
+    for term in terms:
         postings = index.postings.get(term, {})
         df = len(postings)
         idf = log(1 + (index.n - df + 0.5) / (df + 0.5))
         for doc_id, tf in postings.items():
             doc = index.documents[doc_id]
             if model_code not in doc["models"] and "*" not in doc["models"]:
+                continue
+            if doc.get("topic") in {
+                "oil_capacity", "oil_approval", "oil_topup", "transmission_capacity_9g", "transmission_capacity_7g",
+            }:
+                continue
+            if doc.get("reference_year") and str(doc["reference_year"]) not in terms:
+                continue
+            if doc.get("engine_required") and engine not in doc["engines"]:
                 continue
             norm = k1 * (1 - b + b * index.lengths[doc_id] / index.avgdl)
             scores[doc_id] += idf * tf * (k1 + 1) / (tf + norm)

@@ -6,6 +6,11 @@ window.ManualMateAPI = (() => {
   }
   const string = (v) => typeof v === "string" && v.trim().length > 0;
   const integer = (v) => Number.isInteger(v) && v >= 0;
+  function httpsUrl(value) {
+    if (!string(value)) return false;
+    try { return new URL(value).protocol === "https:"; }
+    catch { return false; }
+  }
   function require(value) { if (!value) throw new APIError("invalid_response"); }
 
   function validateVehicles(data) {
@@ -22,7 +27,9 @@ window.ManualMateAPI = (() => {
       }
       require(v.documents === undefined || integer(v.documents));
     }
-    return data.vehicles;
+    require(data.total_documents === undefined ||
+      (integer(data.total_documents) && data.vehicles.every((v) => (v.documents ?? 0) <= data.total_documents)));
+    return data;
   }
 
   function validateAnswer(data) {
@@ -34,7 +41,8 @@ window.ManualMateAPI = (() => {
       for (const s of data.sources) {
         require(s && integer(s.n) && s.n > 0 && !numbers.has(s.n));
         require([s.chunk_id, s.doc_id, s.title, s.section, s.text].every(string));
-        require(integer(s.page) && s.page > 0 && Number.isFinite(s.score) && s.score >= 0);
+        const validLocation = s.page === null ? httpsUrl(s.source_url) : integer(s.page) && s.page > 0;
+        require(validLocation && Number.isFinite(s.score) && s.score >= 0);
         require(s.matched_terms === undefined || (Array.isArray(s.matched_terms) && s.matched_terms.every(string)));
         numbers.add(s.n);
       }
@@ -44,7 +52,8 @@ window.ManualMateAPI = (() => {
       }
     } else if (data.status === "clarify") {
       require(string(data.message) && Array.isArray(data.options) && data.options.length > 0);
-      require(data.options.every((o) => o && string(o.label) && string(o.question) && o.question.length <= 500));
+      require(data.options.every((o) => o && string(o.label) && string(o.question) && o.question.length <= 500 &&
+        (o.oil_component === undefined || ["engine", "automatic_transmission"].includes(o.oil_component))));
     } else {
       require(string(data.message) && Array.isArray(data.searched));
       require(data.searched.every((d) => d && string(d.doc_id) && string(d.title) && integer(d.hits)));
@@ -83,9 +92,13 @@ window.ManualMateAPI = (() => {
 
   return {
     vehicles: async () => validateVehicles(await request("/api/vehicles")),
-    ask: async (question, vehicle, signal) => validateAnswer(await request("/api/ask", {
+    ask: async (question, vehicle, signal, oilComponent) => validateAnswer(await request("/api/ask", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, vehicle: { model_code: vehicle.model_code, ...(vehicle.engine ? { engine: vehicle.engine.code } : {}) } }), signal,
+      body: JSON.stringify({
+        question,
+        vehicle: { model_code: vehicle.model_code, ...(vehicle.engine ? { engine: vehicle.engine.code } : {}) },
+        ...(oilComponent ? { oil_component: oilComponent } : {}),
+      }), signal,
     })),
   };
 })();

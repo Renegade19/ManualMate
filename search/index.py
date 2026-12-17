@@ -53,8 +53,10 @@ def read_corpus(corpus_path):
     return path.read_bytes()
 
 
-def load_index(corpus_path, cache_path):
+def load_index(corpus_path, cache_path, service_corpus=None):
     raw = read_corpus(corpus_path)
+    if service_corpus is not None:
+        raw += b"\n" + read_corpus(service_corpus)
     digest = hashlib.sha256(raw).hexdigest()
     try:
         return Index.load(cache_path, digest)

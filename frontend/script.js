@@ -5,18 +5,23 @@ const MAX_LENGTH = 500;
 const STORAGE_KEY = "manualmate.vehicle";
 const DEMO_MODE = new URLSearchParams(location.search).get("demo") === "1";
 let vehicles = [];
+let totalDocuments;
 
 // Быстрые темы: частые вопросы и ключевые слова для определения темы вопроса.
 const TOPICS = [
   {
-    id: "service", title: "Срок обслуживания", sub: "ASSYST PLUS", icon: "i-service",
-    match: /(сервис|assyst|ассист|обслуживан)/,
-    questions: ["Где посмотреть срок следующего ТО?", "Когда обслуживание требуется чаще?", "Что записать перед отключением аккумулятора?"],
+    id: "service", title: "Срок обслуживания", sub: "ТО A, ТО B и ASSYST PLUS", icon: "i-service",
+    match: /(сервис|assyst|ассист|обслуживан|(?:^|\s)то(?=[\s?.!,;:]|$))/i,
+    questions: DEMO_MODE
+      ? ["Где посмотреть срок следующего ТО?", "Когда обслуживание требуется чаще?", "Что записать перед отключением аккумулятора?"]
+      : ["Через сколько километров или лет делают ТО A и ТО B?", "Где посмотреть срок следующего ТО?", "Через сколько лет меняют тормозную жидкость?"],
   },
   {
-    id: "oil", title: "Моторное масло", sub: "измерение и долив", icon: "i-oil",
+    id: "oil", title: "Моторное масло", sub: "объём, допуск и долив", icon: "i-oil",
     match: /(масл)/,
-    questions: ["Какие условия нужны для электронного измерения моторного масла?", "Как безопасно долить моторное масло?", "Можно ли добавлять присадки в моторное масло и что делать с переливом?"],
+    questions: DEMO_MODE
+      ? ["Какие условия нужны для электронного измерения моторного масла?", "Как безопасно долить моторное масло?", "Можно ли добавлять присадки в моторное масло и что делать с переливом?"]
+      : ["Сколько литров моторного масла нужно при замене с фильтром?", "Какой допуск моторного масла нужен для моего двигателя?", "Как безопасно долить моторное масло?"],
   },
   {
     id: "battery", title: "Аккумулятор", sub: "учёт срока ТО", icon: "i-brakes",
@@ -131,12 +136,14 @@ function selectVehicle(modelCode, engineCode) {
   ui.name.textContent = vehicle.name;
   ui.meta.textContent = `${vehicle.body} · кузов ${vehicle.model_code} · ${vehicle.years}`;
   document.title = `ManualMate — ${vehicle.name} ${vehicle.model_code}`;
+  const documentCount = vehicle.documents === undefined ? "Состав базы уточняется"
+    : `Для ${vehicle.model_code}: ${vehicle.documents}${totalDocuments === undefined ? "" : ` из ${totalDocuments} карточек`}`;
   ui.kbList.replaceChildren(...(DEMO_MODE
     ? window.ManualMateDemo.documentsFor(vehicle).map((d) => el("li", {}, [d.title, el("span", { text: d.scope })]))
-    : [el("li", { text: vehicle.documents === undefined ? "Состав базы уточняется" : `Документов: ${vehicle.documents}` })]));
+    : [el("li", { text: documentCount })]));
   ui.kbNote.textContent = DEMO_MODE
     ? "Демонстрационные данные. Разделы, страницы и фрагменты являются примерами."
-    : "Источники и фрагменты появятся под ответом. Используется издание руководства, указанное выше.";
+    : "Под ответом появятся фрагменты руководства и ссылки на российские сервисные публикации.";
   saveSelection({ model_code: vehicle.model_code, engine: state.vehicle.engine?.code || "" });
 }
 
@@ -186,9 +193,9 @@ function topicFor(question) {
 
 /* ---------- API и подсветка исходных терминов ---------- */
 
-async function askAssistant(question, vehicle, signal) {
+async function askAssistant(question, vehicle, signal, oilComponent) {
   if (DEMO_MODE) return window.ManualMateDemo.ask(question, vehicle);
-  return window.ManualMateAPI.ask(question, vehicle, signal);
+  return window.ManualMateAPI.ask(question, vehicle, signal, oilComponent);
 }
 
 function highlighted(text, terms) {
@@ -222,7 +229,7 @@ function renderEmpty() {
   ui.result.replaceChildren(
     el("div", { class: "empty" }, [
       ...head(`${state.vehicle.name} · ${state.vehicle.model_code}`, "Задайте вопрос или выберите тему", { reset: false }),
-      el("p", { text: "Ответы составляются только по документации выбранной модели. У каждого утверждения — ссылка на документ и страницу, а исходный фрагмент можно открыть прямо под ответом." }),
+      el("p", { text: "Откройте фрагмент под ответом, чтобы сверить его с руководством или сервисной публикацией." }),
     ]),
   );
 }
@@ -275,12 +282,14 @@ function renderAnswer(question, data, topic) {
           el("div", { class: "source-row" }, [
             el("b", { text: s.n }),
             el("div", {}, [s.title, el("span", { class: "sub", text: s.section })]),
-            el("span", { text: `стр. ${s.page}` }),
+            /^https:\/\//.test(s.source_url || "")
+              ? el("a", { href: s.source_url, target: "_blank", rel: "noopener noreferrer", text: s.page == null ? "Открыть источник" : `Открыть стр. ${s.page}` })
+              : el("span", { text: s.page == null ? "" : `стр. ${s.page}` }),
             el("button", { type: "button", class: "link-btn", id: `fragment-btn-${s.n}`, "aria-expanded": "false", "aria-controls": `fragment-${s.n}`, text: "Показать фрагмент ▾", onclick: () => toggleFragment(s.n) }),
           ]),
           el("div", { class: "fragment", id: `fragment-${s.n}`, hidden: "" }, [
             highlighted(s.text, s.matched_terms || []),
-            el("p", { class: "meta", text: `${s.title}, стр. ${s.page} · оценка BM25 ${s.score.toFixed(2)} · выделены слова запроса` }),
+            el("p", { class: "meta", text: `${s.title}${s.page == null ? "" : `, стр. ${s.page}`}${s.score > 0 ? ` · оценка BM25 ${s.score.toFixed(2)}` : ""}` }),
           ]),
         ]),
       )),
@@ -294,7 +303,7 @@ function renderClarify(question, data) {
       ...head("Требуется уточнение", question),
       el("p", { class: "lede", text: data.message }),
       el("div", { class: "options" }, data.options.map((option) =>
-        el("button", { type: "button", class: "option", text: `${option.label} →`, onclick: () => submitQuestion(option.question) }),
+        el("button", { type: "button", class: "option", text: `${option.label} →`, onclick: () => submitQuestion(option.question, option.oil_component) }),
       )),
     ]),
   );
@@ -326,18 +335,18 @@ const ERROR_MESSAGES = {
   internal: "На сервере произошла ошибка. Попробуйте ещё раз.",
 };
 
-function renderError(question, error, catalog = false) {
+function renderError(question, error, catalog = false, oilComponent) {
   ui.result.replaceChildren(el("div", { class: "error", role: "alert" }, [
     ...head(catalog ? "Список автомобилей недоступен" : "Ошибка запроса", question, { reset: !catalog }),
     el("p", { class: "lede", text: ERROR_MESSAGES[error.code || error.message] || "Не удалось соединиться с сервером. Проверьте подключение и повторите запрос." }),
-    el("button", { type: "button", class: "option", text: "Повторить", onclick: () => catalog ? loadVehicles() : submitQuestion(question) }),
+    el("button", { type: "button", class: "option", text: "Повторить", onclick: () => catalog ? loadVehicles() : submitQuestion(question, oilComponent) }),
     !catalog && error.code === "vehicle_unknown" ? el("button", { type: "button", class: "option", text: "Обновить модели", onclick: loadVehicles }) : null,
   ]));
 }
 
 /* ---------- Отправка вопроса ---------- */
 
-async function submitQuestion(raw) {
+async function submitQuestion(raw, oilComponent) {
   const question = raw.trim();
   if (!question || question.length > MAX_LENGTH || state.busy || !state.ready) return;
   const topic = topicFor(question);
@@ -351,13 +360,13 @@ async function submitQuestion(raw) {
   updateCounter();
   renderLoading(question);
   try {
-    const data = await askAssistant(question, state.vehicle, request.signal);
+    const data = await askAssistant(question, state.vehicle, request.signal, oilComponent);
     if (id !== state.requestId) return;
     if (data.status === "clarify") renderClarify(question, data);
     else if (data.status === "no_context") renderNoContext(question, data);
     else renderAnswer(question, data, topic);
   } catch (error) {
-    if (id === state.requestId && error.name !== "AbortError") renderError(question, error);
+    if (id === state.requestId && error.name !== "AbortError") renderError(question, error, false, oilComponent);
   } finally {
     if (id === state.requestId) {
       state.busy = false;
@@ -395,7 +404,9 @@ async function loadVehicles() {
   ui.result.replaceChildren(el("p", { class: "progress-text", text: "Загружаем список автомобилей…" }));
   updateCounter();
   try {
-    vehicles = DEMO_MODE ? window.ManualMateDemo.vehicles : await window.ManualMateAPI.vehicles();
+    const catalog = DEMO_MODE ? window.ManualMateDemo : await window.ManualMateAPI.vehicles();
+    vehicles = Array.isArray(catalog) ? catalog : catalog.vehicles;
+    totalDocuments = catalog.total_documents;
     if (!vehicles.length) {
       ui.name.textContent = "Mercedes-Benz";
       ui.meta.textContent = "";

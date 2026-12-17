@@ -3,6 +3,7 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from typing import Literal
 
 import httpx
 from fastapi import FastAPI, Request
@@ -29,6 +30,7 @@ class AskRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     question: str = Field(min_length=1, max_length=500)
     vehicle: Vehicle
+    oil_component: Literal["engine", "automatic_transmission"] | None = None
 
     @field_validator("question")
     @classmethod
@@ -39,7 +41,10 @@ class AskRequest(BaseModel):
 
 
 def create_app(settings=None, generator=None):
-    settings = settings or Settings()
+    settings = settings or Settings(
+        service_corpus=ROOT / "corpus/service-ru.jsonl",
+        index=ROOT / ".cache/index-service-ru.json",
+    )
 
     @asynccontextmanager
     async def lifespan(app):
@@ -66,7 +71,7 @@ def create_app(settings=None, generator=None):
     def vehicles():
         if app.state.rag is None:
             return JSONResponse({"error": "service_unavailable"}, status_code=503)
-        return {"vehicles": app.state.rag.vehicles()}
+        return {"vehicles": app.state.rag.vehicles(), "total_documents": app.state.rag.index.n}
 
     @app.get("/api/health")
     def health():
@@ -92,7 +97,7 @@ def create_app(settings=None, generator=None):
         if vehicle is None or (payload.vehicle.engine and payload.vehicle.engine not in {e["code"] for e in vehicle["engines"]}):
             return JSONResponse({"error": "vehicle_unknown"}, status_code=404)
         try:
-            return rag.ask(payload.question, payload.vehicle.model_dump(exclude_none=True))
+            return rag.ask(payload.question, payload.vehicle.model_dump(exclude_none=True), payload.oil_component)
         except GenerationError:
             logger.exception("Ошибка генерации")
             return JSONResponse({"error": "service_unavailable"}, status_code=503)

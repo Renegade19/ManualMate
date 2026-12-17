@@ -18,3 +18,4 @@ class Settings:
     k1: float = float(os.getenv("BM25_K1", "1.2"))
     b: float = float(os.getenv("BM25_B", "0.75"))
     min_score: float = float(os.getenv("BM25_MIN_SCORE", "0.5"))
+    service_corpus: Path | None = None
