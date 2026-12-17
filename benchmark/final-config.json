@@ -1,0 +1,22 @@
+{
+  "purpose": "Конфигурация зафиксирована до итогового основного и первого контрольного прогона. По контрольному набору настройки не меняются.",
+  "holdout_commit": "907d14e",
+  "development_commit": "1a94128",
+  "model": "qwen2.5:7b",
+  "top_k": 5,
+  "mrr_depth": 5,
+  "k1": 1.2,
+  "b": 0.75,
+  "min_score": 0.5,
+  "lemmatization": true,
+  "stop_words": true,
+  "synonyms": true,
+  "temperature": 0,
+  "seed": 42,
+  "num_ctx": 4096,
+  "num_predict": 700,
+  "code_sha256": "ad1e48777902fb56b185666032f2f38293ba6f24d4e2cea430e49a30aea5485a",
+  "corpus_sha256": "a7f4c5657226b1b7364571c5b345ba453fc475da7d2c3696ba8688dbb0276e64",
+  "main_sha256": "62315c7cbf37f15f92be83e6a4befdd1efb9a8e8a9d4e7c93450faf0c55bb9e5",
+  "holdout_sha256": "25737b1dd879d8b0437050a033a4660976c9ca40e6dd7c283639c05480ba263e"
+}
